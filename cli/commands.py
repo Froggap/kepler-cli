@@ -224,6 +224,10 @@ def generate_content(
         console.print(
             f"[bold green]✅ Reporte generado en:[/bold green] [cyan]{docx_path}[/cyan]"
         )
+        try:
+            Config.set_last_report(docx_path)
+        except OSError:
+            pass
         _offer_send_after_generate(docx_path)
 
     except subprocess.CalledProcessError as e:
@@ -431,9 +435,79 @@ def _open_email_template() -> None:
         pass
 
 
+MAX_REPORTS_LISTED = 6
+
+
+def _list_reports(directory: Path) -> list[Path]:
+    """Reportes de la carpeta, del periodo más reciente al más antiguo.
+
+    Se ordena por el mes/año del nombre (reporte_MM_AAAA.docx), no por la
+    fecha de modificación, que cambia si el archivo se abre y guarda en Word.
+    """
+    reports = [
+        p for p in directory.glob("reporte_*.docx")
+        if p.is_file() and not p.name.startswith("~$")  # ~$ = archivo temporal de Word
+    ]
+
+    def sort_key(path: Path):
+        period = _report_period(path)
+        year, month = (period[1], period[0]) if period else (0, 0)
+        return (year, month, path.stat().st_mtime)
+
+    return sorted(reports, key=sort_key, reverse=True)
+
+
+def _default_report(reports: list[Path]) -> Path | None:
+    """El último generado por Kepler; si no se conoce, el del periodo más reciente."""
+    from config.config_impl import Config
+
+    last = Config.get_last_report()
+    if last:
+        for report in reports:
+            if report.resolve() == last.resolve():
+                return report
+    return reports[0] if reports else None
+
+
+def _report_label(path: Path) -> str:
+    from utils.date_util import month_name
+
+    period = _report_period(path)
+    return f"{month_name(period[0])} {period[1]}" if period else path.stem
+
+
+def _choose_report(reports: list[Path], default: Path) -> Path:
+    """Muestra los reportes disponibles y deja elegir uno por número."""
+    from datetime import datetime
+    from rich.table import Table
+    from rich import box
+
+    shown = reports[:MAX_REPORTS_LISTED]
+    if default not in shown:
+        shown = [default] + shown[: MAX_REPORTS_LISTED - 1]
+
+    table = Table(box=box.SIMPLE, title="📄 Reportes disponibles", title_justify="left")
+    table.add_column("#", style="bold cyan", justify="right")
+    table.add_column("Periodo", style="bold")
+    table.add_column("Archivo")
+    table.add_column("Modificado", style="dim")
+    table.add_column("")
+    for index, report in enumerate(shown, start=1):
+        modified = datetime.fromtimestamp(report.stat().st_mtime).strftime("%d/%m/%Y %H:%M")
+        marker = "[green]← último generado[/green]" if report == default else ""
+        table.add_row(str(index), _report_label(report), report.name, modified, marker)
+    console.print(table)
+
+    default_index = shown.index(default) + 1
+    while True:
+        choice = typer.prompt("¿Qué reporte quieres enviar?", default=default_index, type=int)
+        if 1 <= choice <= len(shown):
+            return shown[choice - 1]
+        console.print(f"[red]Elige un número entre 1 y {len(shown)}.[/red]")
+
+
 def _latest_report(directory: Path) -> Path | None:
-    reports = [p for p in directory.glob("reporte_*.docx") if p.is_file()]
-    return max(reports, key=lambda p: p.stat().st_mtime) if reports else None
+    return _default_report(_list_reports(directory))
 
 
 def _report_period(path: Path) -> tuple[int, int] | None:
@@ -551,7 +625,13 @@ def _send_report_flow(
         return False
 
     # 2. Adjuntos: el reporte siempre va primero; luego los documentos extra
-    report = Path(file).expanduser() if file else _latest_report(Config.get_output_path())
+    if file:
+        report = Path(file).expanduser()
+    else:
+        reports = _list_reports(Config.get_output_path())
+        report = _default_report(reports)
+        if len(reports) > 1 and not assume_yes and _is_interactive():
+            report = _choose_report(reports, report)
     if report is None:
         console.print(
             f"[bold red]❌ No hay reportes en {Config.get_output_path()}.[/bold red] "

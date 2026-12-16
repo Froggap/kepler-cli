@@ -250,6 +250,20 @@ class Config:
         cls._write(data)
 
     @classmethod
+    def get_last_report(cls) -> Path | None:
+        """Último reporte generado por 'kepler generate', si todavía existe."""
+        value = cls._read().get("last_report")
+        if isinstance(value, str) and value and Path(value).is_file():
+            return Path(value)
+        return None
+
+    @classmethod
+    def set_last_report(cls, path: Path) -> None:
+        data = cls._read()
+        data["last_report"] = str(Path(path).resolve())
+        cls._write(data)
+
+    @classmethod
     def get_prompt_override_path(cls) -> Path:
         """Prompt personalizado del usuario, independiente de la instalacion."""
         return CONFIG_DIR / "generate_summary.md"

@@ -3,7 +3,7 @@ import re
 import smtplib
 import ssl
 from email.message import EmailMessage
-from email.utils import formataddr, make_msgid
+from email.utils import formataddr, formatdate, make_msgid
 from pathlib import Path
 
 SMTP_TIMEOUT_SECONDS = 30
@@ -143,6 +143,8 @@ def build_message(
     if cc:
         msg["Cc"] = ", ".join(cc)
     msg["Subject"] = subject
+    # Sin fecha, los filtros antispam penalizan el mensaje (MISSING_DATE)
+    msg["Date"] = formatdate(localtime=True)
     msg["Message-ID"] = make_msgid(domain=sender_address.rsplit("@", 1)[-1])
     msg.set_content(body)
 

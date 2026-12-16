@@ -259,7 +259,8 @@ Prioridad del encabezado: opciones de `generate` (`--company`, `--employee`, `--
 
     - `--to`, `--cc` y `--cco` (alias `--bcc`) aceptan varias direcciones separadas por coma o repitiendo la opción. Los destinatarios en CCO nunca son visibles para los demás.
     - Sin `--to`, Kepler te pregunta Para, CC y CCO.
-    - El reporte generado siempre se adjunta (`--file` para elegir otro). Para añadir otros documentos, como una factura o un recibo, usa `--attach` (repetible) o, en modo interactivo, arrastra el archivo a la terminal cuando Kepler lo pregunte.
+    - Si tienes varios reportes, Kepler muestra la lista (periodo y fecha) y te deja elegir por número; por defecto propone el último que generaste. Con `--file` indicas uno concreto.
+    - El reporte elegido siempre se adjunta. Para añadir otros documentos, como una factura o un recibo, usa `--attach` (repetible) o, en modo interactivo, arrastra el archivo a la terminal cuando Kepler lo pregunte.
     - `--subject` y `--message` reemplazan el asunto y el texto de la plantilla, y `--yes` omite la confirmación.
 
 3. **Plantilla del correo.** Por defecto se envía:

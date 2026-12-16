@@ -257,7 +257,8 @@ Header priority: `generate` options (`--company`, `--employee`, `--project`) > `
 
     - `--to`, `--cc`, `--bcc` (alias `--cco`) accept several addresses separated by commas or repeating the option. BCC recipients are never visible to the others.
     - Without `--to`, Kepler asks for To, CC and BCC.
-    - The generated report is always attached (`--file` to pick another one). To add other documents, such as an invoice/receipt, use `--attach` (repeatable) or, in interactive mode, drag the file into the terminal when Kepler asks.
+    - If there are several reports, Kepler lists them (period and date) so you can pick one by number; it defaults to the last one you generated. Use `--file` to pass a specific one.
+    - The chosen report is always attached. To add other documents, such as an invoice/receipt, use `--attach` (repeatable) or, in interactive mode, drag the file into the terminal when Kepler asks.
     - `--subject` and `--message` replace the template's subject and text, and `--yes` skips the confirmation.
 
 3. **Email template.** The default template (in Spanish) is `prompts/email_template.example.md`. `{greeting}` adapts to the time of day and the month/year come from the attached report. Run `kepler config --email-template` to create and open your own copy at `~/.kepler/email_template.md` (kept across updates); the available variables are documented inside the file.
