@@ -788,59 +788,110 @@ def uninstall_cli():
     sys.exit(0)
 
 @app.command("update")
-def update_cli():
+def update_cli(
+    check_only: bool = typer.Option(
+        False, "--check", help="Solo comprobar si hay una versión nueva, sin instalar.",
+    ),
+    force: bool = typer.Option(
+        False, "--force", help="Reinstalar la última versión aunque ya la tengas.",
+    ),
+    yes: bool = typer.Option(
+        False, "--yes", "-y", help="Actualizar sin pedir confirmación.",
+    ),
+):
     """
-    Busca y descarga la última versión de Kepler desde GitHub.
+    Busca e instala la última versión de Kepler publicada en GitHub.
     """
-    REPO_URL = "git+https://github.com/Froggap/kepler-cli.git"
+    from cli.updater import (
+        UpdateCheckError, fetch_latest_release, format_date,
+        get_installed_release, is_up_to_date, launch_update, parse_version,
+    )
+    from config.config_impl import CONFIG_DIR
+
+    check_only = check_only if isinstance(check_only, bool) else False
+    force = force if isinstance(force, bool) else False
+    yes = yes if isinstance(yes, bool) else False
 
     with Progress(
         SpinnerColumn(style="blue"),
-        TextColumn("[bold blue]Buscando actualizaciones...[/bold blue]"),
+        TextColumn("[bold blue]Buscando actualizaciones en GitHub...[/bold blue]"),
         transient=True,
         console=console,
     ) as progress:
         progress.add_task("update", total=None)
+        try:
+            remote = fetch_latest_release()
+            error = None
+        except UpdateCheckError as exc:
+            error = exc
+    installed = get_installed_release()
 
-        # 1. Verificar si hay actualización disponible primero (sin instalar)
-        check = subprocess.run(
-            [sys.executable, "-m", "pip", "install", "--dry-run", "--upgrade", REPO_URL],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-        )
+    if error:
+        console.print(f"[bold red]❌ No se pudo comprobar la actualización:[/bold red] {error}")
+        raise typer.Exit(code=1)
 
-    already_updated = "Requirement already satisfied" in check.stdout + check.stderr
-
-    if already_updated:
-        console.print(f"[bold green]✅ Ya tienes la versión más reciente (v{VERSION}).[/bold green]")
-        return
-
-    console.print(f"[yellow]⚡ Instalando actualización en segundo plano...[/yellow]")
-    console.print("[yellow]Cierra y vuelve a abrir tu terminal cuando termine.[/yellow]")
-
-    update_script = (
-        f"import subprocess, sys;"
-        f"r = subprocess.run("
-        f"[sys.executable, '-m', 'pip', 'install', '--upgrade', '{REPO_URL}'],"
-        f"capture_output=True, text=True);"
-        f"print('✨ Kepler actualizado correctamente.' if r.returncode == 0 else f'❌ Error: {{r.stderr}}')"
+    installed_line = f"v{installed.version}"
+    if installed.commit:
+        installed_line += f" [dim]({installed.commit[:7]})[/dim]"
+    installed_line += f", instalada el {format_date(installed.date)}"
+    remote_line = (
+        f"v{remote.version} [dim]({remote.commit[:7]})[/dim], "
+        f"publicada el {format_date(remote.date)}"
     )
 
-    platform = sys.platform
-
-    if platform  == "win32":
-        subprocess.Popen(
-            [sys.executable, "-c", update_script],
-            creationflags=subprocess.CREATE_NEW_CONSOLE,
-            close_fds=True,
+    if installed.editable:
+        console.print(
+            "[yellow]⚠️  Kepler está instalado en modo desarrollo[/yellow]"
+            + (f" desde [cyan]{installed.source}[/cyan]" if installed.source else "")
+            + ".\n[dim]Usa directamente el código de esa carpeta: para actualizarlo, "
+            "haz 'git pull' allí.[/dim]"
         )
+        console.print(f"  Última versión en GitHub: {remote_line}")
+        if check_only:
+            return
+        if not typer.confirm(
+            "¿Reemplazarlo por la versión publicada en GitHub?", default=False
+        ):
+            return
+    elif is_up_to_date(installed, remote) and not force:
+        console.print(
+            f"[bold green]✅ Ya tienes la versión más reciente: v{installed.version}[/bold green]\n"
+            f"  Publicada el {format_date(remote.date)} [dim]({remote.commit[:7]}: {escape(remote.message)})[/dim]\n"
+            f"  Instalada el {format_date(installed.date)}"
+        )
+        return
     else:
-        subprocess.Popen(
-            [sys.executable, "-c", update_script],
-            start_new_session=True,
+        downgrade = parse_version(remote.version) < parse_version(installed.version)
+        if is_up_to_date(installed, remote):
+            title = "🔄 Reinstalando la versión actual"
+        elif downgrade:
+            title = "⚠️  La versión publicada en GitHub es ANTERIOR a la tuya"
+        else:
+            title = "🆕 Hay una actualización disponible"
+        console.print(f"[bold cyan]{title}[/bold cyan]")
+        console.print(f"  Tienes:     {installed_line}")
+        console.print(f"  Disponible: {remote_line}")
+        console.print(f"  [dim]Último cambio: {escape(remote.message)}[/dim]")
+        if check_only:
+            if not downgrade:
+                console.print("[dim]Ejecuta 'kepler update' para instalarla.[/dim]")
+            return
+        if downgrade and not force:
+            if not typer.confirm("¿Instalar igualmente la versión anterior?", default=False):
+                return
+        elif not yes and sys.stdin and sys.stdin.isatty():
+            if not typer.confirm("¿Actualizar ahora?", default=True):
+                return
+
+    log_path = launch_update(remote, CONFIG_DIR)
+    if sys.platform == "win32":
+        console.print(
+            "[yellow]⚡ Kepler se cerrará y la actualización continuará en una ventana nueva.[/yellow]\n"
+            "[dim]Cuando termine, vuelve a abrir Kepler. "
+            f"Si algo falla, el detalle queda en {log_path}[/dim]"
         )
-    sys.exit(0)    
+        sys.exit(0)
+
 
 @app.command("config")
 def configure_cli(

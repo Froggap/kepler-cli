@@ -165,6 +165,12 @@ Para actualizar Kepler sin perder tu configuración, ejecuta:
 kepler update
 ```
 
+Kepler compara el commit instalado con el último publicado en GitHub (no solo el número de versión), muestra ambas fechas y pide confirmación antes de instalar. En Windows, Kepler se cierra y la actualización continúa en una ventana nueva que queda abierta con el resultado (también se guarda en `~/.kepler/update.log`); cierra antes cualquier otra ventana de Kepler.
+
+- `kepler update --check`: solo comprueba, sin instalar.
+- `kepler update --force`: reinstala la última versión aunque ya la tengas.
+- Si Kepler está instalado en modo desarrollo (`pip install -e .`), `update` te avisa en vez de sobrescribirlo: usa `git pull` en esa carpeta.
+
 ---
 
 ## 🛠️ Solución de Problemas y Notas Importantes

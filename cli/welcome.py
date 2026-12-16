@@ -151,7 +151,12 @@ def show_cli_help():
         "  [yellow]--reset-permissions[/yellow] Volver a pedir permiso para dir/cd/tree"
     )
     cli_table.add_row("version",  "Muestra la versión de la herramienta.")
-    cli_table.add_row("update",   "Busca e instala la última versión.")
+    cli_table.add_row(
+        "update",
+        "Busca e instala la última versión publicada en GitHub.\n"
+        "  [yellow]--check[/yellow]        Solo comprobar, sin instalar\n"
+        "  [yellow]--force[/yellow]        Reinstalar aunque ya la tengas"
+    )
     cli_table.add_row("uninstall", "Desinstala Kepler y borra su configuración.")
     cli_table.add_row(
         "config ej.",
@@ -398,7 +403,7 @@ def _run_menu_choice(choice: str, extra_args: list):
     elif choice == "uninstall":
         app(prog_name="kepler", args=["uninstall"], standalone_mode=False)    
     elif choice == "update":
-        app(prog_name="kepler", args=["update"], standalone_mode=False)
+        app(prog_name="kepler", args=["update"] + extra_args, standalone_mode=False)
     elif choice == "send":
         app(prog_name="kepler", args=["send"] + extra_args, standalone_mode=False)
     elif choice == "generate":
