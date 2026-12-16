@@ -50,7 +50,15 @@ Kepler CLI is a command-line tool designed to:
 
 ## 🛠️ Environment Setup
 
-Before running the CLI, you can set environment variables in a `.env` file in the root directory:
+The recommended way to set the report header is with `kepler config` (saved in `~/.kepler/config.json`, works from any folder):
+
+```bash
+kepler config --company "Your Company" --employee "Your Name"
+```
+
+If no company is configured, `kepler generate` asks for it once and saves it. You can also override it for a single report with `kepler generate --company "Other Company"`.
+
+Alternatively, you can use environment variables in a `.env` file, either in the folder where you run Kepler or globally in `~/.kepler/.env`:
 
 ```env
 # Google Gemini API Key (Required)
@@ -74,7 +82,7 @@ The project uses a structured configuration system located in `config/`. It hand
 
 ### 🧠 AI Prompts
 The core logic for report generation relies on Markdown templates.
-- **Custom Prompt:** If present, the CLI reads `prompts/generate_summary.md`.
+- **Custom Prompt:** If present, the CLI reads `~/.kepler/generate_summary.md` (recommended, survives updates) or `prompts/generate_summary.md`.
 - **Fallback Template:** If that file does not exist, Kepler uses `prompts/generate_summary.example.md`.
 - **Customization:** Create your own `prompts/generate_summary.md` following the structure of the example file.
 - **Variables:** The prompt template supports placeholders like `{commits_data}`, `{period_month}`, `{company_name}`, `{employee_name}`, and `{project_name}`.
@@ -86,6 +94,7 @@ The core logic for report generation relies on Markdown templates.
 | Command  | Description                  |
 | -------- | ---------------------------- |
 | generate | Generate report from commits |
+| send     | Email a report (To, CC, BCC) |
 | config   | Show current configuration   |
 | version  | Show CLI version             |
 | help     | Show help menu               |
@@ -221,12 +230,44 @@ cd your-project
 generate
 ```
 
+In the interactive menu, use ↑/↓ to browse your command history (it is kept between sessions in `~/.kepler/history`). Type the start of a command and press ↑ to only see matching entries, and press → to accept the grey suggestion.
+
+The permission to run system commands (`dir`, `cd`, `tree`...) is asked only once and saved in `~/.kepler/config.json`. To revoke it, run `kepler config --reset-permissions`.
+
 You can also run configuration directly:
 
 ```bash
 kepler config --set-key
+kepler config --company "Your Company" --employee "Your Name"
 kepler config --output-path C:\Users\YourUser\Documents\Reports
 ```
+
+Header priority: `generate` options (`--company`, `--employee`, `--project`) > `kepler config` > `.env` > defaults. The project name defaults to the Git repository name.
+
+### 📧 Sending reports by email
+
+1. Set up the sender account once (address, display name and password; the server is detected for Gmail and Outlook/Office 365, or you can enter your own):
+
+    ```bash
+    kepler config --email-setup
+    ```
+
+    The password is stored in the system's secure storage and the connection is verified without sending any email. **Gmail** requires an [App Password](https://myaccount.google.com/apppasswords) (2-Step Verification must be enabled).
+
+2. Send the latest generated report:
+
+    ```bash
+    kepler send --to boss@company.com --cc team@company.com --bcc me@company.com
+    ```
+
+    - `--to`, `--cc`, `--bcc` (alias `--cco`) accept several addresses separated by commas or repeating the option. BCC recipients are never visible to the others.
+    - Without `--to`, Kepler asks for To, CC and BCC.
+    - The generated report is always attached (`--file` to pick another one). To add other documents, such as an invoice/receipt, use `--attach` (repeatable) or, in interactive mode, drag the file into the terminal when Kepler asks.
+    - `--subject` and `--message` replace the template's subject and text, and `--yes` skips the confirmation.
+
+3. **Email template.** The default template (in Spanish) is `prompts/email_template.example.md`. `{greeting}` adapts to the time of day and the month/year come from the attached report. Run `kepler config --email-template` to create and open your own copy at `~/.kepler/email_template.md` (kept across updates); the available variables are documented inside the file.
+
+After `kepler generate`, Kepler also offers to send the new report right away. Use `kepler config --email-clear` to remove the sender account.
 
 Generated artifacts:
 

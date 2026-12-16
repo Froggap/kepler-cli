@@ -55,7 +55,22 @@ class AIReportService:
         )
 
         response = self._generate_with_retry(prompt)
-        return self._parse_response(response.text)
+        report = self._parse_response(response.text)
+
+        # El encabezado no depende de la IA: se usan siempre los valores reales.
+        header = report.get("encabezado")
+        if not isinstance(header, dict):
+            header = {}
+        header.update(
+            {
+                "empresa": company_name,
+                "colaborador": employee_name,
+                "proyecto": project_name or header.get("proyecto", ""),
+                "periodo": period_month,
+            }
+        )
+        report["encabezado"] = header
+        return report
 
     def _generate_with_retry(self, prompt: str):
         last_error = None
@@ -83,18 +98,20 @@ class AIReportService:
         ) from last_error
 
     def _load_prompt(self, **kwargs) -> str:
-        custom_prompt_path = self.PROMPT_DIR / self.PROMPT_NAME
-        if custom_prompt_path.exists():
-            template = custom_prompt_path.read_text(encoding="utf-8")
-        else:
-            example_path = self.PROMPT_DIR / self.PROMPT_EXAMPLE_NAME
-            if example_path.exists():
-                template = example_path.read_text(encoding="utf-8")
-            else:
-                template = files(self.PROMPT_PACKAGE).joinpath(
-                    self.PROMPT_EXAMPLE_NAME
-                ).read_text(encoding="utf-8")
-    
+        candidates = [
+            Config.get_prompt_override_path(),            # ~/.kepler/generate_summary.md
+            self.PROMPT_DIR / self.PROMPT_NAME,           # prompts/generate_summary.md
+            self.PROMPT_DIR / self.PROMPT_EXAMPLE_NAME,   # prompts/generate_summary.example.md
+        ]
+        template = next(
+            (c.read_text(encoding="utf-8") for c in candidates if c.exists()),
+            None,
+        )
+        if template is None:
+            template = files(self.PROMPT_PACKAGE).joinpath(
+                self.PROMPT_EXAMPLE_NAME
+            ).read_text(encoding="utf-8")
+
         for key, value in kwargs.items():
             template = template.replace("{" + key + "}", str(value))
 

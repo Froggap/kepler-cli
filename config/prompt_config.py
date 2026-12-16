@@ -1,10 +1,25 @@
-import os
-from dotenv import load_dotenv
+from config.config_impl import Config
 
-load_dotenv()
 
 class ReportConfig:
-    COMPANY_NAME  = os.getenv("COMPANY_NAME") or "Empresa"
-    EMPLOYEE_NAME = os.getenv("EMPLOYEE_NAME") or "Colaborador" # de hecho ya saca el nombre del autor del commit, pero por si acaso
-    PROJECT_NAME  = os.getenv("PROJECT_NAME") or "Proyecto" # de hecho ya saca el nombre del proyecto, pero por si acaso, pero si lo quieres estatico...
-    "... idk xd"
+    """Valores por defecto del encabezado del reporte.
+
+    El orden de prioridad para cada campo es:
+    opcion del comando > ~/.kepler/config.json > variable de entorno (.env) > default.
+    """
+
+    DEFAULT_COMPANY_NAME = "Empresa"
+    DEFAULT_EMPLOYEE_NAME = "Colaborador"
+    DEFAULT_PROJECT_NAME = "Proyecto"
+
+    @staticmethod
+    def company_name() -> str | None:
+        return Config.get_report_value("company_name")
+
+    @staticmethod
+    def employee_name() -> str | None:
+        return Config.get_report_value("employee_name")
+
+    @staticmethod
+    def project_name() -> str | None:
+        return Config.get_report_value("project_name")

@@ -22,6 +22,7 @@ def _remove_dir(path: Path) -> None:
 def handle_uninstall() -> None:
     try:
         Config.delete_api_key()
+        Config.clear_email_settings()
         _remove_file(Config.get_commits_cache_path())
         _remove_dir(CONFIG_DIR)
     except Exception:

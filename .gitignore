@@ -8,7 +8,9 @@ env/
 # --- Kepler Specific ---
 # Ignore user-defined prompts but keep examples
 prompts/generate_summary.md
+prompts/email_template.md
 !prompts/generate_summary.example.md
+!prompts/email_template.example.md
 
 # Ignore local cache and generated reports
 commits.json

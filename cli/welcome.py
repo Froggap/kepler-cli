@@ -3,9 +3,14 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.prompt import Prompt
 from rich import box
+import shlex
 import subprocess
 from pathlib import Path
+
+import click
 from prompt_toolkit import PromptSession
+from prompt_toolkit.auto_suggest import AutoSuggestFromHistory
+from prompt_toolkit.history import FileHistory, History, InMemoryHistory
 import sys
 from cli.app_info import VERSION
 
@@ -72,7 +77,16 @@ def show_commands_table():
         "Genera un reporte mensual de actividades en Word",
         "generate",
     )
-    table.add_row("config", "Muestra la configuración actual del CLI", "config")
+    table.add_row(
+        "send",
+        "Envía el último reporte por correo (Para, CC, CCO)",
+        "send --to jefe@empresa.com",
+    )
+    table.add_row(
+        "config",
+        "Muestra y actualiza la configuración (empresa, API key...)",
+        'config --company "Mi Empresa"',
+    )
     table.add_row("version", "Muestra la versión de la herramienta", "version")
     table.add_row(
         "uninstall",
@@ -102,14 +116,47 @@ def show_cli_help():
         "  [yellow]--author, -a[/yellow]   Filtrar commits por autor\n"
         "  [yellow]--since, -s[/yellow]    Fecha inicio [dim](YYYY-MM-DD)[/dim]\n"
         "  [yellow]--until, -u[/yellow]    Fecha fin [dim](YYYY-MM-DD)[/dim]\n"
+        "  [yellow]--company, -c[/yellow]  Empresa solo para este reporte\n"
+        "  [yellow]--employee, -e[/yellow] Colaborador solo para este reporte\n"
+        "  [yellow]--project, -p[/yellow]  Proyecto [dim](default: nombre del repo)[/dim]\n"
         "  [yellow]--detailed[/yellow]     Incluir análisis detallado con IA (Más adelante)\n"
         "  [yellow]--remote[/yellow]       Obtener commits desde remoto (Más adelante)"
     )
-    cli_table.add_row("config",   "Muestra la configuración actual.")
+    cli_table.add_row(
+        "send",
+        "Envía un reporte por correo. Sin opciones, pregunta los destinatarios.\n"
+        "[dim]Opciones:[/dim]\n"
+        "  [yellow]--to, -t[/yellow]       Destinatario(s), separados por coma\n"
+        "  [yellow]--cc[/yellow]           Con copia\n"
+        "  [yellow]--bcc, --cco[/yellow]   Con copia oculta\n"
+        "  [yellow]--file, -f[/yellow]     Reporte [dim](default: último reporte)[/dim]\n"
+        "  [yellow]--attach, -a[/yellow]   Documento extra (ej. factura o recibo)\n"
+        "  [yellow]--subject, -s[/yellow]  Asunto\n"
+        "  [yellow]--message, -m[/yellow]  Texto del correo\n"
+        "  [yellow]--yes, -y[/yellow]      Enviar sin confirmar"
+    )
+    cli_table.add_row(
+        "config",
+        "Muestra y actualiza la configuración.\n"
+        "[dim]Opciones:[/dim]\n"
+        "  [yellow]--company[/yellow]      Nombre de la empresa en el reporte\n"
+        "  [yellow]--employee[/yellow]     Tu nombre en el reporte\n"
+        "  [yellow]--output-path[/yellow]  Carpeta donde se guardan los reportes\n"
+        "  [yellow]--model[/yellow]        Modelo de Gemini\n"
+        "  [yellow]--set-key[/yellow]      Guardar la API key\n"
+        "  [yellow]--clear-key[/yellow]    Eliminar la API key\n"
+        "  [yellow]--email-setup[/yellow]  Configurar el correo de envío\n"
+        "  [yellow]--email-clear[/yellow]  Eliminar el correo de envío\n"
+        "  [yellow]--email-template[/yellow] Editar la plantilla del correo\n"
+        "  [yellow]--reset-permissions[/yellow] Volver a pedir permiso para dir/cd/tree"
+    )
     cli_table.add_row("version",  "Muestra la versión de la herramienta.")
+    cli_table.add_row("update",   "Busca e instala la última versión.")
+    cli_table.add_row("uninstall", "Desinstala Kepler y borra su configuración.")
     cli_table.add_row(
         "config ej.",
-        "Usa [yellow]config --set-key[/yellow] para guardar tu token y "
+        "Usa [yellow]config --company \"Mi Empresa\" --employee \"Tu Nombre\"[/yellow] para el encabezado, "
+        "[yellow]config --set-key[/yellow] para guardar tu token y "
         "[yellow]config --output-path <ruta>[/yellow] para cambiar donde se guardan los reportes.\n"
         "[dim]Los commits siempre se guardan en el cache de Kepler y se reemplazan en cada ejecucion.[/dim]"
     )
@@ -140,6 +187,8 @@ def show_cli_help():
         padding=(1, 2),
     ))
     console.print(
+        "[dim]  💡 Tip: Usa ↑/↓ para recorrer el historial de comandos (escribe el inicio "
+        "de un comando para filtrar) y → para aceptar la sugerencia en gris.[/dim]\n"
         "[dim]  💡 Tip: Usa Ctrl+C dos veces para salir en cualquier momento.[/dim]\n"
     )
 
@@ -147,8 +196,12 @@ def show_cli_help():
 def request_permissions():
     """Solicita permisos al usuario para ejecutar comandos del sistema."""
     global permissions_granted
+    from config.config_impl import Config
 
     if permissions_granted:
+        return True
+    if Config.has_filesystem_permission():
+        permissions_granted = True
         return True
     console.print()
     console.print(
@@ -175,6 +228,16 @@ def request_permissions():
         console.print(
             "[bold green]✅ Permisos concedidos. Ya puedes navegar tu sistema.[/bold green]"
         )
+        try:
+            Config.set_filesystem_permission(True)
+            console.print(
+                "[dim]No se volverá a preguntar. Para revocarlo usa "
+                "'kepler config --reset-permissions'.[/dim]"
+            )
+        except (OSError, ValueError):
+            console.print(
+                "[yellow]⚠️  No se pudo guardar el permiso; se pedirá de nuevo la próxima vez.[/yellow]"
+            )
     else:
         console.print(
             "[bold red]❌ Permisos denegados. No podrás usar las funciones de navegación.[/bold red]"
@@ -190,7 +253,7 @@ def is_safe_command(cmd: str) -> bool:
     cmd = _normalize_user_command(cmd)
     if not cmd:
         return False
-    base = cmd.strip().split()[0].lower().rstrip(".exe")
+    base = cmd.strip().split()[0].lower().removesuffix(".exe")
     return base in ALLOWED_COMMANDS
 
 
@@ -216,12 +279,10 @@ def execute_terminal_command(cmd: str):
 
     parts = cmd.split(maxsplit=1)
     base_cmd = parts[0].lower()
-    if base_cmd in ["config", "version", "help", "generate", "uninstall", "update"]:
-      parts=cmd.split()
-      extra_args = parts[1:]
-      handle_menu_choice(base_cmd, extra_args)
-      return
-    
+    if base_cmd in ["config", "version", "help", "generate", "send", "uninstall", "update"]:
+        handle_menu_choice(base_cmd, _split_args(cmd)[1:])
+        return
+
     if not request_permissions():
         console.print("[yellow]Comando cancelado. Sin permisos del sistema.[/yellow]")
         return
@@ -267,14 +328,16 @@ def execute_terminal_command(cmd: str):
             console.print(f"[dim]{output}[/dim]")
         return
 
-    if base_cmd in ("pwd", "cd"):
+    if base_cmd == "pwd":
         console.print(f"[cyan]📂 {current_directory}[/cyan]")
         return
-    if base_cmd == "ls":
-        command = "dir " + (parts[1] if len(parts) > 1 else "")
     if base_cmd in ("cls", "clear"):
         console.clear()
         return
+
+    command = cmd
+    if base_cmd == "ls" and sys.platform == "win32":
+        command = "dir " + (parts[1] if len(parts) > 1 else "")
     try:
         result = subprocess.run(
             command,
@@ -292,11 +355,35 @@ def execute_terminal_command(cmd: str):
         console.print(f"[bold red]❌ Error:[/bold red]\n{error}")
 
 
-def handle_menu_choice(choice: str, extra_args: list = []):
-    """Maneja la elección del usuario."""
-    from cli.commands import app
+def _split_args(cmd: str) -> list[str]:
+    """Separa argumentos respetando comillas ("Mi Empresa") y rutas de Windows."""
+    try:
+        tokens = shlex.split(cmd, posix=False)
+    except ValueError:
+        tokens = cmd.split()
+    return [
+        t[1:-1] if len(t) >= 2 and t[0] == t[-1] and t[0] in "\"'" else t
+        for t in tokens
+    ]
 
+
+def handle_menu_choice(choice: str, extra_args: list | None = None):
+    """Maneja la elección del usuario sin cerrar el menú interactivo ante errores."""
+    extra_args = extra_args or []
     console.print(f"\n[bold cyan]Ejecutando comando: {choice}[/bold cyan]\n")
+    try:
+        _run_menu_choice(choice, extra_args)
+    except click.exceptions.Abort:
+        console.print("[dim]Operación cancelada.[/dim]")
+    except click.exceptions.Exit:
+        pass
+    except click.exceptions.ClickException as exc:
+        exc.show()
+        console.print(f"[dim]Escribe 'help' para ver las opciones de '{choice}'.[/dim]")
+
+
+def _run_menu_choice(choice: str, extra_args: list):
+    from cli.commands import app
 
     if choice == "config":
         app(
@@ -312,12 +399,68 @@ def handle_menu_choice(choice: str, extra_args: list = []):
         app(prog_name="kepler", args=["uninstall"], standalone_mode=False)    
     elif choice == "update":
         app(prog_name="kepler", args=["update"], standalone_mode=False)
+    elif choice == "send":
+        app(prog_name="kepler", args=["send"] + extra_args, standalone_mode=False)
     elif choice == "generate":
         app(
             prog_name="kepler",
             args=["generate", "--working-dir", str(current_directory)] + extra_args,
             standalone_mode=False,
         )
+
+
+HISTORY_MAX_ENTRIES = 500
+
+
+class _CommandHistory(FileHistory):
+    """Historial persistente que ignora líneas vacías y repeticiones seguidas."""
+
+    def append_string(self, string: str) -> None:
+        string = string.strip()
+        if not string:
+            return
+        previous = self.get_strings()
+        if previous and previous[-1] == string:
+            return
+        super().append_string(string)
+
+
+def _trim_history_file(path: Path, max_entries: int = HISTORY_MAX_ENTRIES) -> None:
+    """Mantiene solo las últimas entradas para que el archivo no crezca sin límite."""
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+    except (OSError, UnicodeDecodeError):
+        return
+    # Cada entrada de FileHistory empieza con una línea "# <fecha>"
+    starts = [i for i, line in enumerate(lines) if line.startswith("# ")]
+    if len(starts) <= max_entries:
+        return
+    try:
+        path.write_text("".join(lines[starts[-max_entries]:]), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def _build_prompt_session() -> PromptSession:
+    """Sesión interactiva con historial (flechas ↑/↓) que se conserva entre ejecuciones."""
+    from config.config_impl import CONFIG_DIR
+
+    history: History
+    try:
+        CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+        history_file = CONFIG_DIR / "history"
+        _trim_history_file(history_file)
+        history = _CommandHistory(str(history_file))
+    except OSError:
+        history = InMemoryHistory()
+
+    return PromptSession(
+        history=history,
+        # Con texto escrito, ↑/↓ solo recorren comandos que empiezan igual
+        enable_history_search=True,
+        # Sugerencia en gris desde el historial; se acepta con → o End
+        auto_suggest=AutoSuggestFromHistory(),
+    )
 
 
 def show_welcome_menu():
@@ -333,6 +476,7 @@ def show_welcome_menu():
 
     console.print()
 
+    session = _build_prompt_session()
     _ctrl_c_count = 0
     while True:
         console.print()
@@ -353,7 +497,6 @@ def show_welcome_menu():
                 continue
 
         else:
-            session = PromptSession()
             try:
                 command = session.prompt(_build_cli_prompt())
                 _ctrl_c_count = 0

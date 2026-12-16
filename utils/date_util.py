@@ -3,12 +3,29 @@ from datetime import datetime, timedelta
 from typing import Optional, Tuple
 
 
+MONTHS_ES = [
+    "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
+    "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"
+]
+
+
+def month_name(month: int) -> str:
+    """Nombre del mes en español con mayúscula inicial (1 -> 'Enero')."""
+    return MONTHS_ES[month - 1]
+
+
 def _format_period(month: int, year: int) -> str:
-    months_es = [
-        "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
-        "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"
-    ]
-    return f"{months_es[month - 1]} del {year}"
+    return f"{month_name(month)} del {year}"
+
+
+def greeting_for(now: Optional[datetime] = None) -> str:
+    """Saludo según la hora: buenos días / buenas tardes / buenas noches."""
+    hour = (now or datetime.now()).hour
+    if 5 <= hour < 12:
+        return "buenos días"
+    if 12 <= hour < 19:
+        return "buenas tardes"
+    return "buenas noches"
 
 def parse_date(date_string):
     """Convierte una cadena de fecha en un objeto datetime."""
